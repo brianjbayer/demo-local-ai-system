@@ -1,0 +1,71 @@
+#!/bin/sh
+set -e
+
+OLLAMA=${OLLAMA:-ollama-llm}
+OLLAMA_PORT=${OLLAMA_LOCALHOST_PORT:-11434}
+
+usage() {
+  me=$(basename "$0")
+  cat << USAGE
+Usage: $me [-h]
+This script orchestrates the 'docker compose up $OLLAMA' and 'docker compose exec $OLLAMA'
+into the $OLLAMA service.
+
+OPTIONS:
+  -h:  Display Help and usage
+
+USAGE
+}
+
+# Source functions
+THIS_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$THIS_SCRIPT_DIR/lib_dockercompose_functions.sh"
+
+# Handle options
+while getopts ":h" options; do
+  case "${options}" in
+    h)
+      usage ; exit
+      ;;
+    \?)
+      usage
+      err_exit 1 "Invalid Option: -$OPTARG"
+      ;;
+    :)
+      echo "Option -$OPTARG requires an argument." 1>&2
+      exit 1
+      ;;
+  esac
+done
+shift $((OPTIND-1))
+
+docker_compose_command='docker compose'
+
+echo "DOCKER VERSION: [`docker --version`]"
+echo "DOCKER COMPOSE COMMAND: [${docker_compose_command}]"
+
+echo 'DOCKER COMPOSE CONFIGURATION...'
+$docker_compose_command config $OLLAMA
+
+echo 'DOCKER COMPOSE BUILDING...'
+set +e ; $docker_compose_command build $OLLAMA; set -e
+
+echo 'DOCKER COMPOSE PULLING...'
+set +e ; $docker_compose_command pull $OLLAMA; set -e
+
+echo "DOCKER COMPOSE UP (DETACHED)..."
+$docker_compose_command up $OLLAMA -d
+
+wait_for_service_to_be_healthy "$OLLAMA"
+wait_for_endpoint "$OLLAMA" "http://127.0.0.1:${OLLAMA_PORT}"
+wait_for_server_with_model "$OLLAMA"
+
+docker_compose_exec_command="$docker_compose_command exec $OLLAMA ollama"
+echo "DOCKER COMPOSE EXEC COMMAND: [${docker_compose_exec_command}]"
+echo "EXECUTING INTERACTIVELY INTO $OLLAMA"
+echo ''
+# Allow to fail so script does not exit
+set +e ; ${docker_compose_exec_command} ; set -e
+
+echo 'DOCKER-COMPOSE DOWN...'
+$docker_compose_command down

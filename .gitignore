@@ -1,0 +1,7 @@
+# Ignore any Chroma DB directories
+**/chroma_db/
+
+# Ignore everything in the data directory
+services/rag-embed/data/*
+# Except the sample RAG PDF
+!services/rag-embed/data/mayas-new-best-friend.pdf

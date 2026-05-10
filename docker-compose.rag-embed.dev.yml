@@ -1,0 +1,6 @@
+services:
+  rag-embed:
+    volumes:
+      - ${RAG_SRC:-./services/rag-embed}:/app
+      # Use the ephemeral chroma_db/ in the container
+      - /app/chroma_db

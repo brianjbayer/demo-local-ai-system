@@ -1,0 +1,4 @@
+services:
+  ollama-agent:
+    volumes:
+      - ${AGENT_SRC:-./services/ollama-agent}:/app

@@ -1,0 +1,87 @@
+#!/bin/sh
+set -e
+
+AGENT=${AGENT:-ollama-agent}
+
+usage() {
+  me=$(basename "$0")
+  cat << USAGE
+Usage: $me [-adh]
+This script orchestrates the 'docker compose up' and 'docker compose exec'
+into the $AGENT service.
+
+OPTIONS:
+  -a:  Run the entire docker compose environment
+  -d:  Run the docker-compose $AGENT Dev environment
+  -h:  Display Help and usage
+
+USAGE
+}
+
+# Source functions
+THIS_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$THIS_SCRIPT_DIR/lib_dockercompose_functions.sh"
+
+# Globals
+OLLAMA=${OLLAMA:-ollama-llm}
+OLLAMA_PORT=${OLLAMA_LOCALHOST_PORT:-11434}
+
+# Handle options
+while getopts ":adh" options; do
+  case "${options}" in
+    a)
+      all=1
+      ;;
+    d)
+      devenv=1
+      ;;
+    h)
+      usage ; exit
+      ;;
+    \?)
+      usage
+      err_exit 1 "Invalid Option: -$OPTARG"
+      ;;
+    :)
+      echo "Option -$OPTARG requires an argument." 1>&2
+      exit 1
+      ;;
+  esac
+done
+shift $((OPTIND-1))
+
+echo "DOCKER VERSION: [`docker --version`]"
+
+docker_compose_command='docker compose -f docker-compose.yml'
+[ -n "${devenv}" ] && docker_compose_command="${docker_compose_command} -f docker-compose.${AGENT}.dev.yml "
+echo "DOCKER COMPOSE COMMAND: [${docker_compose_command}]"
+
+SERVICE="$AGENT"
+# By default only docker compose the AGENT service and its dependencies
+[ -n "${all}" ] && SERVICE=''
+
+echo "DOCKER COMPOSE CONFIGURATION $SERVICE..."
+$docker_compose_command config $SERVICE
+
+echo "DOCKER COMPOSE BUILDING $SERVICE..."
+set +e ; $docker_compose_command build $SERVICE ; set -e
+
+echo "DOCKER COMPOSE PULLING $SERVICE..."
+set +e ; $docker_compose_command pull $SERVICE ; set -e
+
+echo "DOCKER COMPOSE UP $SERVICE (DETACHED)..."
+$docker_compose_command up $SERVICE -d
+
+wait_for_service_to_be_healthy "$OLLAMA"
+wait_for_endpoint "$OLLAMA" "http://127.0.0.1:${OLLAMA_PORT}"
+wait_for_server_with_model "$OLLAMA"
+
+docker_compose_exec_command="$docker_compose_command exec $AGENT bash"
+echo "DOCKER COMPOSE EXEC COMMAND: [${docker_compose_exec_command}]"
+echo "EXECUTING INTERACTIVELY INTO $AGENT:"
+echo ''
+# Allow to fail so script does not exit
+set +e ; ${docker_compose_exec_command} ; set -e
+
+echo 'DOCKER-COMPOSE DOWN (ALL)...'
+$docker_compose_command down
